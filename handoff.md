@@ -1,0 +1,25 @@
+# usbinfo — Teknik devir ve iş planı
+
+27 Aralık 2026 · İncelemeye hazır · [İncelenen master sürümü](https://github.com/suleyman2180/usbinfo/commit/70a0aab611670907d0d8e1096de14babcf1f9bd7) · Çalışma dalı `handoff/repo-review-20261227-7750`
+
+## Mevcut durum ve kanıtlar
+
+`usb_monitor.py` Linux üzerinde pyudev ile `block` alt sisteminin `partition` olaylarını dinliyor. `add` ve USB koşulu sağlanınca iki saniye bekliyor, psutil ile bağlama noktasını buluyor ve `notify-send` çağırıyor. Tam eşleşme bulunamazsa `startswith` ile ikinci arama yapılıyor. README kökte bulunamadı.
+
+## İlk adım
+
+Fiziksel disk kullanmadan `psutil.disk_partitions` sonucunu taklit et. Olay `/dev/sdb1` için geldiğinde yalnızca `/dev/sdb10` bağlı olsun. Bildirimde diğer bölümün kapasitesinin görünmediğini kontrol et.
+
+## Öncelikli işler ve kabul ölçütleri
+
+- [ ] **P1 — Doğru bölümü eşleştir** Önek kontrolünü tam aygıt kimliğiyle değiştir. `device_node` yoksa olayı güvenle atla. Benzer adlar, etiketsiz bellek ve birden çok bölüm için yanlış kapasite gösterilmemeli.
+
+- [ ] **P2 — Olayları bekletme** `handle_usb_event` içindeki sabit `time.sleep(2)` yerine süre sınırı olan tekrar kontrolü tasarla. Geç bağlanma, hızla çıkarma ve arka arkaya iki aygıt takma durumlarını dene. Bir olay diğerini engellememeli ve geçersiz bildirim kalmamalı.
+
+- [ ] **P3 — Kurulum ve hata bildirimi** README içine pyudev, psutil, notify-send ve masaüstü oturumu gereksinimlerini yaz. `send_notification` içindeki `check=False` nedeniyle dönüş kodunu ayrıca incele. Bildirim servisi yoksa anlaşılır uyarı verip dinlemeyi sürdür.
+
+## Doğrulama ve teslim
+
+`python3 -m py_compile usb_monitor.py` ve `command -v notify-send` ile başla. `bytes_to_gb(1073741824)` için beklenen değer 1 ve ikili birim etiketi GiB. Taklit olay testlerinden sonra izinli bir Linux masaüstünde tek bildirim ve doğru boş alan değerini doğrula.
+
+Bu devirde yalnızca belge değişti. Bulgular seçili dosyaların statik incelemesine dayanıyor. Çalışma zamanı testleri yapılmadı. İşleri kapatırken denenen sürümü, ortamı ve beklenen sonuçla gerçekleşen sonucu kaydet.
