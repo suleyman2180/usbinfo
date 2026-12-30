@@ -23,3 +23,8 @@ Fiziksel disk kullanmadan `psutil.disk_partitions` sonucunu taklit et. Olay `/de
 `python3 -m py_compile usb_monitor.py` ve `command -v notify-send` ile başla. `bytes_to_gb(1073741824)` için beklenen değer 1 ve ikili birim etiketi GiB. Taklit olay testlerinden sonra izinli bir Linux masaüstünde tek bildirim ve doğru boş alan değerini doğrula.
 
 Bu devirde yalnızca belge değişti. Bulgular seçili dosyaların statik incelemesine dayanıyor. Çalışma zamanı testleri yapılmadı. İşleri kapatırken denenen sürümü, ortamı ve beklenen sonuçla gerçekleşen sonucu kaydet.
+
+## 30 Aralık 2026 — P1 kontrol noktası
+- [x] P1: iki betik de yalnızca tam aygıt yolunu kabul ediyor. Eksik düğüm atlanıyor, mount kimliği kapasite okumadan önce/sonra kontrol ediliyor, psutil'in boş alan değeri korunuyor. Eşleşme doğrulanamazsa kapasite gösterilmiyor. GiB birimi düzeltildi.
+- Beş sentetik regresyon: önce 2 yanlış eşleşme, eksik düğüm istisnası ve 2 eksik ortak yardımcı hatası; sonra 5/5 başarılı. Fiziksel aygıt/masaüstü bildirim testi yapılmadı.
+- P2/P3 sırada. Master'da ayrı README eklendi (10905222346aa3c89f4b70e011cc268c2b9fd9f1); bağımsız README eklenmeyecek.

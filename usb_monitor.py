@@ -3,10 +3,11 @@ import time
 import subprocess
 import psutil
 import pyudev
+from usb_common import read_capacity, bytes_to_gib
 
 def bytes_to_gb(bytes_value):
-    """Bayt değerini GB formatına çevirir."""
-    return round(bytes_value / (1024 ** 3), 2)
+    """Bayt değerini GiB formatına çevirir."""
+    return bytes_to_gib(bytes_value)
 
 def send_notification(title, message, icon="drive-removable-media"):
     """Ubuntu masaüstüne bildirim gönderir."""
@@ -34,18 +35,11 @@ def get_mount_point(device_node):
 def handle_usb_event(device):
     device_node = device.device_node
     
-    # Sistemin otomatik mount etmesi için kısa bekleme
+    if not device_node:
+        return
     time.sleep(2)
-    
-    mount_point, fstype = get_mount_point(device_node)
-    
-    if not mount_point:
-        for part in psutil.disk_partitions(all=True):
-            if part.device.startswith(device_node):
-                device_node = part.device
-                mount_point = part.mountpoint
-                fstype = part.fstype
-                break
+    result = read_capacity(device_node)
+    mount_point, fstype = (result[0].mountpoint, result[0].fstype) if result else (None, None)
 
     volume_name = device.get('ID_FS_LABEL', 'İsimsiz Bellek')
     if not fstype:
@@ -53,7 +47,7 @@ def handle_usb_event(device):
 
     if mount_point:
         try:
-            usage = psutil.disk_usage(mount_point)
+            usage = result[1]
             total = bytes_to_gb(usage.total)
             used = bytes_to_gb(usage.used)
             free = bytes_to_gb(usage.free)
@@ -62,15 +56,15 @@ def handle_usb_event(device):
             title = f"🔌 USB Takıldı: {volume_name}"
             message = (
                 f"🏷️ Dosya Sistemi: {fstype}\n"
-                f"💾 Toplam: {total} GB\n"
-                f"🔴 Dolu: {used} GB (%{percent})\n"
-                f"🟢 Boş: {free} GB"
+                f"💾 Toplam: {total} GiB\n"
+                f"🔴 Dolu: {used} GiB (%{percent})\n"
+                f"🟢 Boş: {free} GiB"
             )
             send_notification(title, message)
         except Exception as e:
             send_notification("USB Okuma Hatası", f"Disk bilgileri okunamadı: {e}")
     else:
-        send_notification("🔌 USB Takıldı", f"Aygıt: {volume_name}\nDosya Sistemi: {fstype}\n(Otomatik bağlanmadı)")
+        send_notification("🔌 USB Takıldı", f"Aygıt: {volume_name}\nDosya Sistemi: {fstype}\n(Bağlama veya kapasite doğrulanamadı)")
 
 def main():
     context = pyudev.Context()
