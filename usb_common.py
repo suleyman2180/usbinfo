@@ -1,5 +1,11 @@
 """Shared, read-only Linux storage helpers."""
 import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from html import escape
+
 import psutil
 
 
@@ -46,8 +52,206 @@ def read_capacity(device_node):
             if before is None:
                 continue
             usage = psutil.disk_usage(part.mountpoint)
-            if mount_identity(part) == before and part in psutil.disk_partitions(all=True):
+            if part in psutil.disk_partitions(all=True) and mount_identity(part) == before:
                 return part, usage
     except (OSError, RuntimeError):
         pass
     return None
+
+
+def warn(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+class Notifications:
+    """Bounded, nonblocking notify-send helpers in the existing desktop session."""
+
+    def __init__(self, clock=time.monotonic, timeout=3.0, max_children=16):
+        self.clock = clock
+        self.timeout = timeout
+        self.max_children = max_children
+        self.children = []
+
+    def send(self, key, title, body):
+        self.tick()
+        if len(self.children) >= self.max_children:
+            warn("Bildirim kuyruğu dolu; dinleme sürüyor.")
+            return
+        try:
+            child = subprocess.Popen(
+                ["notify-send", "-i", "drive-removable-media", "--", title, escape(body, quote=False)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self.children.append((key, child, self.clock() + self.timeout))
+        except OSError as exc:
+            warn(f"Bildirim gönderilemedi: {exc}. Masaüstü/D-Bus ve libnotify-bin gerekli.")
+
+    @staticmethod
+    def _kill(child):
+        try:
+            child.kill()
+        except OSError as exc:
+            warn(f"Bildirim işlemi durdurulamadı: {exc}")
+
+    def tick(self):
+        remaining = []
+        for key, child, deadline in self.children:
+            code = child.poll()
+            if code is not None:
+                if code and deadline is not None:
+                    warn(f"Bildirim gönderilemedi (çıkış kodu {code}); dinleme sürüyor.")
+                continue
+            if deadline is not None and self.clock() >= deadline:
+                warn("Bildirim servisi zaman aşımına uğradı; dinleme sürüyor.")
+                self._kill(child)
+                deadline = None
+            remaining.append((key, child, deadline))
+        self.children = remaining
+
+    def cancel(self, key):
+        remaining = []
+        for child_key, child, deadline in self.children:
+            if child_key == key and deadline is not None and child.poll() is None:
+                self._kill(child)
+                deadline = None
+            remaining.append((child_key, child, deadline))
+        self.children = remaining
+
+    def close(self):
+        for _, child, _ in self.children:
+            if child.poll() is None:
+                self._kill(child)
+            try:
+                child.wait(timeout=0.1)
+            except (subprocess.TimeoutExpired, OSError):
+                warn("Bir bildirim işlemi henüz sonlanmadı.")
+        self.children.clear()
+
+
+@dataclass
+class Pending:
+    node: str
+    path: str
+    seq: int
+    label: str
+    fstype: str
+    deadline: float
+    next_check: float
+
+
+class EventLoop:
+    """One deadline per partition; idle polls and unrelated events never end monitoring."""
+
+    def __init__(self, *, usb_only=True, notifier=None, clock=time.monotonic,
+                 reader=read_capacity, wait_seconds=5.0, retry_seconds=0.25):
+        self.usb_only = usb_only
+        self.clock = clock
+        self.reader = reader
+        self.wait_seconds = wait_seconds
+        self.retry_seconds = retry_seconds
+        self.notifier = notifier if notifier is not None else Notifications(clock=clock)
+        self.pending = {}
+        self.active = {}
+
+    def handle_event(self, device):
+        node = getattr(device, "device_node", None)
+        path = getattr(device, "sys_path", None)
+        seq = getattr(device, "sequence_number", 0) or 0
+        if device.action == "remove":
+            # Removed devices may lack ID_BUS and even DEVNAME.
+            for key, old in list(self.active.items()):
+                if (node == key or (path and path == old.path)) and not (seq and old.seq and seq < old.seq):
+                    self.pending.pop(key, None)
+                    self.active.pop(key, None)
+                    self.notifier.cancel(key)
+            return
+        if device.action != "add" or not node:
+            return
+        old = self.active.get(node)
+        if old and seq and old.seq and seq <= old.seq:
+            return
+        if old:
+            self.pending.pop(node, None)
+            self.active.pop(node, None)
+            self.notifier.cancel(node)
+        if self.usb_only and device.get("ID_BUS") != "usb":
+            return
+        now = self.clock()
+        item = Pending(node, path, seq, device.get("ID_FS_LABEL") or "İsimsiz Bellek",
+                       device.get("ID_FS_TYPE") or "Bilinmiyor", now + self.wait_seconds, now)
+        self.pending[node] = self.active[node] = item
+
+    def tick(self, refresh=lambda: True):
+        self.notifier.tick()
+        for node, item in list(self.pending.items()):
+            if self.pending.get(node) is not item:
+                continue
+            now = self.clock()
+            if now < item.next_check:
+                continue
+            result = self.reader(node) if now <= item.deadline else None
+            if result is None and now < item.deadline:
+                item.next_check = now + self.retry_seconds
+                continue
+            # A remove/re-add can arrive while disk_usage is running. Drain it
+            # before notifying; never report a replaced pending event.
+            if not refresh() or self.pending.get(node) is not item:
+                continue
+            del self.pending[node]
+            title = f"🔌 USB Takıldı: {item.label}" if self.usb_only else "💾 Yeni Depolama Cihazı Takıldı"
+            if result:
+                part, usage = result
+                body = (
+                    f"Aygıt: {item.label}\nBağlantı Noktası: {part.mountpoint}\n"
+                    f"Dosya Sistemi: {part.fstype or item.fstype}\n"
+                    f"Toplam: {bytes_to_gib(usage.total)} GiB\n"
+                    f"Dolu: {bytes_to_gib(usage.used)} GiB (%{usage.percent})\n"
+                    f"Boş: {bytes_to_gib(usage.free)} GiB"
+                )
+            else:
+                body = f"Aygıt: {item.label}\nDosya Sistemi: {item.fstype}\nBağlama veya kapasite doğrulanamadı."
+            try:
+                self.notifier.send(node, title, body)
+            except OSError as exc:
+                warn(f"Bildirim gönderilemedi: {exc}; dinleme sürüyor.")
+
+    def close(self):
+        self.pending.clear()
+        self.active.clear()
+        self.notifier.close()
+
+
+def run_monitor(monitor, loop):
+    def drain(device=None):
+        if device is None:
+            device = monitor.poll(timeout=0)
+        for _ in range(64):
+            if device is None:
+                return True
+            loop.handle_event(device)
+            device = monitor.poll(timeout=0)
+        if device is not None:
+            loop.handle_event(device)
+            return False
+        return True
+
+    try:
+        while True:
+            device = monitor.poll(timeout=0.25)
+            if device is not None and not drain(device):
+                continue
+            loop.tick(refresh=drain)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        loop.close()
+
+
+def monitor_storage(*, usb_only):
+    import pyudev
+
+    context = pyudev.Context()
+    monitor = pyudev.Monitor.from_netlink(context)
+    monitor.filter_by(subsystem="block", device_type="partition")
+    print("Depolama aygıtı olayları dinleniyor... (Ctrl+C ile durdurun)")
+    run_monitor(monitor, EventLoop(usb_only=usb_only))

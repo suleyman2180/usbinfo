@@ -28,3 +28,9 @@ Bu devirde yalnızca belge değişti. Bulgular seçili dosyaların statik incele
 - [x] P1: iki betik de yalnızca tam aygıt yolunu kabul ediyor. Eksik düğüm atlanıyor, mount kimliği kapasite okumadan önce/sonra kontrol ediliyor, psutil'in boş alan değeri korunuyor. Eşleşme doğrulanamazsa kapasite gösterilmiyor. GiB birimi düzeltildi.
 - Beş sentetik regresyon: önce 2 yanlış eşleşme, eksik düğüm istisnası ve 2 eksik ortak yardımcı hatası; sonra 5/5 başarılı. Fiziksel aygıt/masaüstü bildirim testi yapılmadı.
 - P2/P3 sırada. Master'da ayrı README eklendi (10905222346aa3c89f4b70e011cc268c2b9fd9f1); bağımsız README eklenmeyecek.
+
+## 30 Aralık 2026 — P2/P3 kontrol noktası
+- [x] P2: iki gerçek komut satırı giriş noktası aynı olay döngüsünü kullanıyor. 250 ms boş poll dinlemeyi sonlandırmıyor; her bölüm ayrı 5 saniyelik süre, ekleme/çıkarma sıra numarası ve düğüm/sistem yolu ile takip ediliyor. Çıkarma veya yeniden ekleme, kapasite okuması sırasında gelen olaylar da dahil, eski bekleyen bildirimi iptal ediyor.
+- [x] P3: iki betik de `notify-send` kullanıyor. Bildirim yardımcı işlemleri ana döngüde beklenmeden izleniyor; hata kodu, eksik ikili, kuyruk sınırı ve üç saniye zaman aşımı anlaşılır uyarıyla ele alınıyor. Gerçek masaüstü/USB erişimi kullanılmadı.
+- Kurulum, dependencies, etkin masaüstü/D-Bus, GiB, bilinen sınırlamalar ve test komutları [KULLANIM.md](KULLANIM.md) içinde. Master'da zaten ayrı README bulunduğu için aynı yolda ekleme yapılmadı; birleştirmeden sonra mevcut README'nin yeni ortak bildirim altyapısına uyarlanması gerekir.
+- Doğrulama: P1 öncesindeki beş regresyon, P2/P3'te on yeni başarısız test, ek iki yarış durumu testi (önce başarısız, düzeltme sonrası başarılı); tüm 20 test başarılı ve py_compile geçti. Gerçek fiziksel aygıt, gerçek masaüstü bildirim servisi ve çekirdek seviyesinde engellenen disk sorgusu doğrulanmadı. Kullanıcı onayı olmadan master'a birleştirme/çalışan servis değiştirme yok.
