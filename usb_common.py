@@ -262,6 +262,9 @@ def run_monitor(monitor, loop):
         while True:
             device = monitor.poll(timeout=0.25)
             if device is not None and not drain(device):
+                # Keep child timeouts/reaping moving even during a large burst.
+                # Defer capacity notifications until removals have been drained.
+                loop.notifier.tick()
                 continue
             loop.tick(refresh=drain)
     except KeyboardInterrupt:

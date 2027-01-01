@@ -38,6 +38,14 @@ class Events(unittest.TestCase):
         self.assertGreaterEqual(loop.tick.call_count, 2)
         loop.close.assert_called_once()
 
+    def test_event_backlog_still_maintains_notification_children(self):
+        monitor=Mock()
+        monitor.poll.side_effect=[Event("/dev/sdb1",seq=i) for i in range(1,67)]+[KeyboardInterrupt]
+        loop=Mock()
+        usb_common.run_monitor(monitor,loop)
+        self.assertGreaterEqual(loop.notifier.tick.call_count,1)
+        loop.close.assert_called_once()
+
     def test_two_devices_mount_out_of_order(self):
         loop = self.setup_loop()
         a, b = Event("/dev/sdb1", seq=10), Event("/dev/sdc1", seq=11)
