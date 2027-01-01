@@ -38,6 +38,14 @@ class Events(unittest.TestCase):
         self.assertGreaterEqual(loop.tick.call_count, 2)
         loop.close.assert_called_once()
 
+    def test_event_backlog_still_maintains_notification_children(self):
+        monitor=Mock()
+        monitor.poll.side_effect=[Event("/dev/sdb1",seq=i) for i in range(1,67)]+[KeyboardInterrupt]
+        loop=Mock()
+        usb_common.run_monitor(monitor,loop)
+        self.assertGreaterEqual(loop.notifier.tick.call_count,1)
+        loop.close.assert_called_once()
+
     def test_two_devices_mount_out_of_order(self):
         loop = self.setup_loop()
         a, b = Event("/dev/sdb1", seq=10), Event("/dev/sdc1", seq=11)
@@ -87,6 +95,24 @@ class Events(unittest.TestCase):
         self.assertEqual(self.notifier.send.call_count, 1)
         self.assertIn("new", self.notifier.send.call_args.args[1])
 
+    def test_remove_with_wrong_sys_path_does_not_cancel_reused_node(self):
+        loop=self.setup_loop()
+        loop.handle_event(Event("/dev/sdb1",path="/sys/current",seq=0))
+        loop.handle_event(Event("/dev/sdb1","remove",path="/sys/previous",seq=0))
+        self.read.return_value=(PART,USAGE)
+        self.tick(loop,1)
+        self.notifier.send.assert_called_once()
+
+    def test_duplicate_without_sequence_does_not_notify_again(self):
+        loop=self.setup_loop()
+        event=Event("/dev/sdb1",path="/sys/current",seq=0)
+        loop.handle_event(event)
+        self.read.return_value=(PART,USAGE)
+        self.tick(loop,0)
+        loop.handle_event(event)
+        self.tick(loop,1)
+        self.assertEqual(self.notifier.send.call_count,1)
+
     def test_remove_queued_during_read_suppresses_stale_notification(self):
         loop = self.setup_loop()
         loop.handle_event(Event("/dev/sdb1", seq=10))
@@ -130,6 +156,21 @@ class Events(unittest.TestCase):
         loop = self.setup_loop(False)
         loop.handle_event(event)
         self.assertIn(event.device_node, loop.pending)
+
+    def test_usb_partition_inherits_bus_from_ancestor_if_direct_property_missing(self):
+        loop=self.setup_loop(True)
+        event=Event("/dev/sdb1",bus=None)
+        parent=Event("/dev/sdb",bus="usb")
+        event.ancestors=[parent]
+        loop.handle_event(event)
+        self.assertIn(event.device_node,loop.pending)
+
+    def test_missing_bus_without_usb_ancestor_does_not_guess(self):
+        loop=self.setup_loop(True)
+        event=Event("/dev/mmcblk0p1",bus=None)
+        event.ancestors=[Event("/dev/mmcblk0",bus="mmc")]
+        loop.handle_event(event)
+        self.assertFalse(loop.pending)
 
     def test_notifier_fail_does_not_stop_events(self):
         loop = self.setup_loop()

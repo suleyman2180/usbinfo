@@ -45,17 +45,22 @@ def read_capacity(device_node):
     if not device_node:
         return None
     try:
-        for part in psutil.disk_partitions(all=True):
-            if part.device != device_node:
-                continue
+        parts=psutil.disk_partitions(all=True)
+    except (OSError, RuntimeError):
+        return None
+    for part in parts:
+        if part.device != device_node:
+            continue
+        try:
             before = mount_identity(part)
             if before is None:
                 continue
             usage = psutil.disk_usage(part.mountpoint)
             if part in psutil.disk_partitions(all=True) and mount_identity(part) == before:
                 return part, usage
-    except (OSError, RuntimeError):
-        pass
+        except (OSError, RuntimeError):
+            # The same partition may have another valid mount point.
+            continue
     return None
 
 
@@ -139,6 +144,19 @@ class Pending:
     next_check: float
 
 
+
+def is_usb_partition(device):
+    """Use the explicit bus, or positive USB ancestry when udev omits it."""
+    bus = device.get("ID_BUS")
+    if bus:
+        return bus == "usb"
+    try:
+        return any(parent.get("ID_BUS") == "usb" or getattr(parent, "subsystem", None) == "usb"
+                   for parent in getattr(device, "ancestors", ()))
+    except (OSError, LookupError):
+        return False
+
+
 class EventLoop:
     """One deadline per partition; idle polls and unrelated events never end monitoring."""
 
@@ -160,7 +178,8 @@ class EventLoop:
         if device.action == "remove":
             # Removed devices may lack ID_BUS and even DEVNAME.
             for key, old in list(self.active.items()):
-                if (node == key or (path and path == old.path)) and not (seq and old.seq and seq < old.seq):
+                same_device = (path == old.path) if path and old.path else node == key
+                if same_device and not (seq and old.seq and seq < old.seq):
                     self.pending.pop(key, None)
                     self.active.pop(key, None)
                     self.notifier.cancel(key)
@@ -170,11 +189,15 @@ class EventLoop:
         old = self.active.get(node)
         if old and seq and old.seq and seq <= old.seq:
             return
+        # Without a sequence number the same known sysfs path is the only
+        # reliable duplicate identity; a removed path is cleared above.
+        if old and not seq and path and path == old.path:
+            return
         if old:
             self.pending.pop(node, None)
             self.active.pop(node, None)
             self.notifier.cancel(node)
-        if self.usb_only and device.get("ID_BUS") != "usb":
+        if self.usb_only and not is_usb_partition(device):
             return
         now = self.clock()
         item = Pending(node, path, seq, device.get("ID_FS_LABEL") or "İsimsiz Bellek",
@@ -239,6 +262,9 @@ def run_monitor(monitor, loop):
         while True:
             device = monitor.poll(timeout=0.25)
             if device is not None and not drain(device):
+                # Keep child timeouts/reaping moving even during a large burst.
+                # Defer capacity notifications until removals have been drained.
+                loop.notifier.tick()
                 continue
             loop.tick(refresh=drain)
     except KeyboardInterrupt:
