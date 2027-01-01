@@ -45,17 +45,22 @@ def read_capacity(device_node):
     if not device_node:
         return None
     try:
-        for part in psutil.disk_partitions(all=True):
-            if part.device != device_node:
-                continue
+        parts=psutil.disk_partitions(all=True)
+    except (OSError, RuntimeError):
+        return None
+    for part in parts:
+        if part.device != device_node:
+            continue
+        try:
             before = mount_identity(part)
             if before is None:
                 continue
             usage = psutil.disk_usage(part.mountpoint)
             if part in psutil.disk_partitions(all=True) and mount_identity(part) == before:
                 return part, usage
-    except (OSError, RuntimeError):
-        pass
+        except (OSError, RuntimeError):
+            # The same partition may have another valid mount point.
+            continue
     return None
 
 

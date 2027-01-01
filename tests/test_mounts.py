@@ -71,6 +71,14 @@ class MountTests(unittest.TestCase):
         with patch("builtins.open", mock_open(read_data=line+line.replace("42 ", "43 ", 1))):
             self.assertIsNone(mount_identity(part))
 
+    def test_inaccessible_mount_does_not_hide_other_exact_mount(self):
+        from usb_common import read_capacity
+        a=Part("/dev/sdb1","/media/locked","ext4")
+        b=Part("/dev/sdb1","/media/readable","ext4")
+        usage=Usage(100*GIB,30*GIB,60*GIB,33.3)
+        with patch("psutil.disk_partitions",return_value=[a,b]), patch("usb_common.mount_identity",side_effect=lambda part:(part.mountpoint,)), patch("psutil.disk_usage",side_effect=[PermissionError("locked"),usage]):
+            self.assertEqual(read_capacity("/dev/sdb1"),(b,usage))
+
     def test_shared_capacity_preserves_free_value(self):
         from usb_common import read_capacity
         part = Part("/dev/sdb1", "/media/a", "ext4")
