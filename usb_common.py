@@ -165,7 +165,8 @@ class EventLoop:
         if device.action == "remove":
             # Removed devices may lack ID_BUS and even DEVNAME.
             for key, old in list(self.active.items()):
-                if (node == key or (path and path == old.path)) and not (seq and old.seq and seq < old.seq):
+                same_device = (path == old.path) if path and old.path else node == key
+                if same_device and not (seq and old.seq and seq < old.seq):
                     self.pending.pop(key, None)
                     self.active.pop(key, None)
                     self.notifier.cancel(key)
@@ -174,6 +175,10 @@ class EventLoop:
             return
         old = self.active.get(node)
         if old and seq and old.seq and seq <= old.seq:
+            return
+        # Without a sequence number the same known sysfs path is the only
+        # reliable duplicate identity; a removed path is cleared above.
+        if old and not seq and path and path == old.path:
             return
         if old:
             self.pending.pop(node, None)

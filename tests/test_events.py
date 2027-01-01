@@ -87,6 +87,24 @@ class Events(unittest.TestCase):
         self.assertEqual(self.notifier.send.call_count, 1)
         self.assertIn("new", self.notifier.send.call_args.args[1])
 
+    def test_remove_with_wrong_sys_path_does_not_cancel_reused_node(self):
+        loop=self.setup_loop()
+        loop.handle_event(Event("/dev/sdb1",path="/sys/current",seq=0))
+        loop.handle_event(Event("/dev/sdb1","remove",path="/sys/previous",seq=0))
+        self.read.return_value=(PART,USAGE)
+        self.tick(loop,1)
+        self.notifier.send.assert_called_once()
+
+    def test_duplicate_without_sequence_does_not_notify_again(self):
+        loop=self.setup_loop()
+        event=Event("/dev/sdb1",path="/sys/current",seq=0)
+        loop.handle_event(event)
+        self.read.return_value=(PART,USAGE)
+        self.tick(loop,0)
+        loop.handle_event(event)
+        self.tick(loop,1)
+        self.assertEqual(self.notifier.send.call_count,1)
+
     def test_remove_queued_during_read_suppresses_stale_notification(self):
         loop = self.setup_loop()
         loop.handle_event(Event("/dev/sdb1", seq=10))
