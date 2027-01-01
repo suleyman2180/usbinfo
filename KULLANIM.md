@@ -46,5 +46,5 @@ python3 -m py_compile usb_common.py usb_monitor.py usbinfo.py
 Testler sentetik bölüm/bağlama, pyudev benzeri olaylar ve taklit bildirim
 işlemleriyle yürütülür. Fiziksel USB, gerçek masaüstü D-Bus hizmeti ve
 çekirdek/udev olaylarının gerçek zamanlı davranışı ayrıca test edilmelidir.
-Master'daki mevcut README bu devir dalı birleştirildiğinde yeni davranışla
-uyumlu olacak şekilde güncellenmelidir.
+README ve kurulum adımları artık ortak bildirim altyapısıyla uyumlu.
+Sanal ortamda `python3 -m pip install -r requirements.txt` kullanılabilir.
