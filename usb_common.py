@@ -144,6 +144,19 @@ class Pending:
     next_check: float
 
 
+
+def is_usb_partition(device):
+    """Use the explicit bus, or positive USB ancestry when udev omits it."""
+    bus = device.get("ID_BUS")
+    if bus:
+        return bus == "usb"
+    try:
+        return any(parent.get("ID_BUS") == "usb" or getattr(parent, "subsystem", None) == "usb"
+                   for parent in getattr(device, "ancestors", ()))
+    except (OSError, LookupError):
+        return False
+
+
 class EventLoop:
     """One deadline per partition; idle polls and unrelated events never end monitoring."""
 
@@ -184,7 +197,7 @@ class EventLoop:
             self.pending.pop(node, None)
             self.active.pop(node, None)
             self.notifier.cancel(node)
-        if self.usb_only and device.get("ID_BUS") != "usb":
+        if self.usb_only and not is_usb_partition(device):
             return
         now = self.clock()
         item = Pending(node, path, seq, device.get("ID_FS_LABEL") or "İsimsiz Bellek",

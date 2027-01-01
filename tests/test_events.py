@@ -149,6 +149,21 @@ class Events(unittest.TestCase):
         loop.handle_event(event)
         self.assertIn(event.device_node, loop.pending)
 
+    def test_usb_partition_inherits_bus_from_ancestor_if_direct_property_missing(self):
+        loop=self.setup_loop(True)
+        event=Event("/dev/sdb1",bus=None)
+        parent=Event("/dev/sdb",bus="usb")
+        event.ancestors=[parent]
+        loop.handle_event(event)
+        self.assertIn(event.device_node,loop.pending)
+
+    def test_missing_bus_without_usb_ancestor_does_not_guess(self):
+        loop=self.setup_loop(True)
+        event=Event("/dev/mmcblk0p1",bus=None)
+        event.ancestors=[Event("/dev/mmcblk0",bus="mmc")]
+        loop.handle_event(event)
+        self.assertFalse(loop.pending)
+
     def test_notifier_fail_does_not_stop_events(self):
         loop = self.setup_loop()
         loop.handle_event(Event("/dev/sdb1"))
