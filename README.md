@@ -1,3 +1,13 @@
+<!-- SerUP brand -->
+<p align="center">
+  <a href="https://serup.com.tr/">
+    <img src="assets/brand/serup-badge.png" width="72" height="72" alt="SerUP amblemi">
+  </a>
+  <br>
+  <strong><a href="https://serup.com.tr/">SerUP</a></strong>
+</p>
+<!-- /SerUP brand -->
+
 # USBInfo
 
 Linux masaüstünde takılan depolama aygıtları için kapasite ve doluluk bilgilerini bildirim olarak gösteren iki Python betiği.
@@ -41,3 +51,4 @@ python3 -m py_compile usb_common.py usb_monitor.py usbinfo.py
 ```
 
 Python 3.8/3.12 GitHub Actions matrisi ve sentetik bölüm/olay/bildirim testleri. Ayrıntı: [KULLANIM.md](KULLANIM.md).
+
